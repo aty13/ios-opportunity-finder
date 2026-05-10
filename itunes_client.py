@@ -49,6 +49,23 @@ class ItunesClient:
                 results.append({"id": app_id, "chart_position": i + 1})
         return results
 
+    def search_apps(self, term: str, genre_id: int, limit: int = 200) -> list[str]:
+        """Returns app IDs from Search API for a term + category combo."""
+        url = (
+            f"https://itunes.apple.com/search"
+            f"?term={term}&entity=software&genreId={genre_id}"
+            f"&limit={limit}&country={self.country}"
+        )
+        try:
+            data = self._get_json(url)
+        except Exception:
+            return []
+        return [
+            str(r["trackId"])
+            for r in data.get("results", [])
+            if r.get("trackId") and r.get("kind") == "software"
+        ]
+
     def lookup_apps(self, app_ids: list[str]) -> list[dict]:
         ids_str = ",".join(app_ids[:100])
         url = (

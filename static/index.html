@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>iOS Opportunity Finder</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #0d0d0d;
+    --surface:  #161616;
+    --surface2: #1e1e1e;
+    --border:   #2a2a2a;
+    --text:     #e2e2e2;
+    --muted:    #666;
+    --accent:   #7c6af7;
+    --accent-dim: #7c6af720;
+    --green:    #34d399;
+    --orange:   #fb923c;
+    --red:      #f87171;
+  }
+
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+         background: var(--bg); color: var(--text); min-height: 100vh;
+         display: flex; flex-direction: column; }
+
+  /* ── Header ── */
+  header {
+    display: flex; align-items: center; gap: 16px;
+    padding: 14px 24px; border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  header h1 { font-size: 15px; font-weight: 600; letter-spacing: -0.2px; }
+  header p  { font-size: 12px; color: var(--muted); }
+  .stat-pills { margin-left: auto; display: flex; gap: 8px; }
+  .pill { font-size: 11px; padding: 4px 10px; border-radius: 99px;
+          background: var(--surface2); border: 1px solid var(--border); color: var(--muted); }
+  .pill span { color: var(--text); font-weight: 600; }
+
+  /* ── Layout ── */
+  .layout { display: flex; flex: 1; overflow: hidden; height: calc(100vh - 53px); }
+
+  /* ── Sidebar ── */
+  aside {
+    width: 268px; min-width: 268px; background: var(--surface);
+    border-right: 1px solid var(--border);
+    overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 20px;
+  }
+  .filter-group { display: flex; flex-direction: column; gap: 6px; }
+  .filter-group label { font-size: 11px; font-weight: 600; color: var(--muted);
+                        text-transform: uppercase; letter-spacing: 0.6px; }
+
+  input[type=text], input[type=number], select {
+    width: 100%; padding: 7px 10px; border-radius: 6px;
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); font-size: 13px; outline: none;
+  }
+  input[type=text]:focus, input[type=number]:focus, select:focus {
+    border-color: var(--accent);
+  }
+  select option { background: var(--surface2); }
+
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+
+  /* Range slider */
+  .slider-wrap { display: flex; flex-direction: column; gap: 4px; }
+  .slider-row  { display: flex; align-items: center; gap: 8px; }
+  input[type=range] {
+    flex: 1; -webkit-appearance: none; height: 3px;
+    background: var(--border); border-radius: 99px; outline: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 14px; height: 14px;
+    border-radius: 50%; background: var(--accent); cursor: pointer;
+  }
+  .slider-val { font-size: 12px; font-weight: 600; color: var(--accent);
+                min-width: 28px; text-align: right; }
+
+  /* Toggle */
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; }
+  .toggle-row span { font-size: 13px; }
+  .toggle { position: relative; width: 36px; height: 20px; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .toggle-track {
+    position: absolute; inset: 0; border-radius: 99px;
+    background: var(--border); cursor: pointer; transition: background .2s;
+  }
+  .toggle-track::after {
+    content: ''; position: absolute; width: 14px; height: 14px;
+    border-radius: 50%; background: #fff; top: 3px; left: 3px; transition: transform .2s;
+  }
+  .toggle input:checked + .toggle-track { background: var(--accent); }
+  .toggle input:checked + .toggle-track::after { transform: translateX(16px); }
+
+  /* Category chips */
+  .chip-wrap { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip {
+    font-size: 11px; padding: 3px 8px; border-radius: 99px;
+    background: var(--surface2); border: 1px solid var(--border);
+    cursor: pointer; user-select: none; transition: all .15s; color: var(--muted);
+  }
+  .chip:hover  { border-color: var(--accent); color: var(--text); }
+  .chip.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+
+  /* Reset button */
+  button.reset {
+    width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--border);
+    background: transparent; color: var(--muted); font-size: 12px; cursor: pointer;
+  }
+  button.reset:hover { border-color: var(--text); color: var(--text); }
+
+  /* ── Main ── */
+  main { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+
+  /* Toolbar */
+  .toolbar { display: flex; align-items: center; gap: 12px; }
+  .toolbar .count { font-size: 13px; color: var(--muted); }
+  .toolbar .count span { color: var(--text); font-weight: 600; }
+  .sort-wrap { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .sort-wrap label { font-size: 12px; color: var(--muted); }
+  .sort-wrap select { width: auto; padding: 5px 8px; font-size: 12px; }
+
+  /* Cards grid */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 16px; display: flex; flex-direction: column; gap: 10px;
+    cursor: pointer; transition: border-color .15s;
+  }
+  .card:hover { border-color: #444; }
+
+  .card-top { display: flex; gap: 12px; align-items: flex-start; }
+  .card-icon { width: 48px; height: 48px; border-radius: 10px; object-fit: cover;
+               background: var(--surface2); flex-shrink: 0; }
+  .card-meta { flex: 1; min-width: 0; }
+  .card-name { font-size: 14px; font-weight: 600; white-space: nowrap;
+               overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; }
+  .card-sub  { font-size: 11px; color: var(--muted); }
+
+  .card-badges { display: flex; flex-wrap: wrap; gap: 5px; }
+  .badge { font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 4px; }
+  .badge-score   { background: #7c6af720; color: var(--accent); }
+  .badge-rev     { background: #34d39920; color: var(--green); }
+  .badge-abandon { background: #fb923c20; color: var(--orange); }
+  .badge-cat     { background: var(--surface2); color: var(--muted); border: 1px solid var(--border); }
+
+  .rating-bar { display: flex; align-items: center; gap: 8px; }
+  .stars { display: flex; gap: 2px; }
+  .star  { width: 10px; height: 10px; border-radius: 50%; background: var(--border); }
+  .star.full { background: #fbbf24; }
+  .star.half { background: linear-gradient(to right, #fbbf24 50%, var(--border) 50%); }
+  .rating-num { font-size: 12px; color: var(--muted); }
+  .rating-count { font-size: 11px; color: var(--muted); }
+
+  .card-desc { font-size: 12px; color: var(--muted); line-height: 1.5;
+               display: -webkit-box; -webkit-line-clamp: 3;
+               -webkit-box-orient: vertical; overflow: hidden; }
+
+  .card-footer { display: flex; justify-content: space-between; align-items: center;
+                 padding-top: 8px; border-top: 1px solid var(--border); }
+  .price-tag { font-size: 13px; font-weight: 700; }
+  .store-link { font-size: 11px; color: var(--accent); text-decoration: none; }
+  .store-link:hover { text-decoration: underline; }
+
+  /* Empty / loading */
+  .empty { text-align: center; padding: 80px 20px; color: var(--muted); }
+  .empty h3 { font-size: 18px; margin-bottom: 8px; color: var(--text); }
+  .spinner { width: 32px; height: 32px; border: 3px solid var(--border);
+             border-top-color: var(--accent); border-radius: 50%;
+             animation: spin .7s linear infinite; margin: 0 auto 16px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Presets */
+  .presets { display: flex; flex-wrap: wrap; gap: 7px; }
+  .preset-btn {
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); font-size: 12px;
+    cursor: pointer; transition: all .15s; white-space: nowrap;
+  }
+  .preset-btn:hover  { border-color: var(--accent); color: var(--accent); }
+  .preset-btn.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+  .preset-icon { font-size: 14px; }
+
+  /* Pagination */
+  .pager { display: flex; justify-content: center; align-items: center; gap: 12px; }
+  .pager button {
+    padding: 6px 16px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--surface2); color: var(--text); font-size: 13px; cursor: pointer;
+  }
+  .pager button:hover:not(:disabled) { border-color: var(--accent); }
+  .pager button:disabled { opacity: 0.3; cursor: default; }
+  .pager span { font-size: 12px; color: var(--muted); }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: #000a; display: none;
+    align-items: center; justify-content: center; z-index: 100;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    width: min(680px, 95vw); max-height: 85vh; overflow-y: auto; padding: 28px;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+  .modal-head { display: flex; gap: 16px; align-items: flex-start; }
+  .modal-icon { width: 64px; height: 64px; border-radius: 14px; flex-shrink: 0; }
+  .modal-title { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+  .modal-dev   { font-size: 13px; color: var(--muted); }
+  .close-btn {
+    margin-left: auto; width: 28px; height: 28px; border-radius: 50%;
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--muted); font-size: 16px; cursor: pointer; line-height: 1;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .modal-section h4 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px;
+                      color: var(--muted); margin-bottom: 8px; }
+  .modal-section p  { font-size: 13px; line-height: 1.6; color: #ccc; }
+  .complaints { display: flex; flex-direction: column; gap: 6px; }
+  .complaint  { font-size: 13px; padding: 8px 12px; background: var(--surface2);
+                border-radius: 6px; border-left: 2px solid var(--red); }
+  .meta-grid  { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .meta-item  { background: var(--surface2); border-radius: 8px; padding: 10px 12px; }
+  .meta-item .label { font-size: 10px; color: var(--muted); text-transform: uppercase;
+                      letter-spacing: 0.5px; margin-bottom: 4px; }
+  .meta-item .value { font-size: 16px; font-weight: 700; }
+  .opportunity-box {
+    background: var(--accent-dim); border: 1px solid #7c6af740;
+    border-radius: 8px; padding: 14px 16px;
+  }
+  .opportunity-box h4 { color: var(--accent); margin-bottom: 6px; }
+  .opportunity-box p  { font-size: 13px; line-height: 1.6; color: #ccc; }
+
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>iOS Opportunity Finder</h1>
+    <p>Find paid apps with proven demand and poor execution</p>
+  </div>
+  <div class="stat-pills" id="stat-pills">
+    <div class="pill">Loading…</div>
+  </div>
+</header>
+
+<div class="layout">
+
+  <!-- ── Sidebar ── -->
+  <aside>
+
+    <div class="filter-group">
+      <label>Search</label>
+      <input type="text" id="f-search" placeholder="app name, description…">
+    </div>
+
+    <div class="filter-group">
+      <label>Category</label>
+      <div class="chip-wrap" id="cat-chips"></div>
+    </div>
+
+    <div class="filter-group">
+      <label>Max Avg Rating</label>
+      <div class="slider-wrap">
+        <div class="slider-row">
+          <input type="range" id="f-max-rating" min="1" max="5" step="0.1" value="5">
+          <span class="slider-val" id="f-max-rating-val">Any</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="filter-group">
+      <label>Min Ratings Count</label>
+      <input type="number" id="f-min-ratings" placeholder="e.g. 50" min="0">
+    </div>
+
+    <div class="filter-group">
+      <label>Price Range ($)</label>
+      <div class="row2">
+        <input type="number" id="f-min-price" placeholder="Min" min="0" step="0.01">
+        <input type="number" id="f-max-price" placeholder="Max" min="0" step="0.01">
+      </div>
+    </div>
+
+    <div class="filter-group">
+      <label>Min Est. Revenue / mo</label>
+      <select id="f-min-revenue">
+        <option value="">Any</option>
+        <option value="500">$500+</option>
+        <option value="1000">$1,000+</option>
+        <option value="2500">$2,500+</option>
+        <option value="5000">$5,000+</option>
+        <option value="10000">$10,000+</option>
+      </select>
+    </div>
+
+    <div class="filter-group">
+      <label>Abandoned</label>
+      <div class="toggle-row">
+        <span>Not updated in 2+ years</span>
+        <label class="toggle">
+          <input type="checkbox" id="f-abandoned">
+          <span class="toggle-track"></span>
+        </label>
+      </div>
+    </div>
+
+    <div class="filter-group">
+      <label>Released</label>
+      <div class="row2">
+        <input type="date" id="f-released-after"  title="Released after">
+        <input type="date" id="f-released-before" title="Released before">
+      </div>
+      <div style="display:flex;justify-content:space-between;margin-top:2px">
+        <span style="font-size:10px;color:var(--muted)">from</span>
+        <span style="font-size:10px;color:var(--muted)">to</span>
+      </div>
+    </div>
+
+    <div class="filter-group">
+      <label>Last Updated</label>
+      <div class="row2">
+        <input type="date" id="f-updated-after"  title="Updated after">
+        <input type="date" id="f-updated-before" title="Updated before">
+      </div>
+      <div style="display:flex;justify-content:space-between;margin-top:2px">
+        <span style="font-size:10px;color:var(--muted)">from</span>
+        <span style="font-size:10px;color:var(--muted)">to</span>
+      </div>
+    </div>
+
+    <button class="reset" onclick="resetFilters()">Reset all filters</button>
+
+  </aside>
+
+  <!-- ── Main ── -->
+  <main>
+    <div class="toolbar">
+      <div class="count" id="count-label">—</div>
+      <div class="sort-wrap">
+        <label>Sort by</label>
+        <select id="f-sort">
+          <option value="opportunity_score">Opportunity Score</option>
+          <option value="ratings_count">Ratings Count</option>
+          <option value="revenue_estimate_monthly">Est. Revenue</option>
+          <option value="avg_rating">Avg Rating (low→high)</option>
+          <option value="price">Price</option>
+          <option value="months_since_update">Most Abandoned</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="presets" id="presets"></div>
+    <div class="grid" id="results-grid"></div>
+    <div id="pager" class="pager" style="display:none"></div>
+  </main>
+</div>
+
+<!-- ── Modal ── -->
+<div class="modal-backdrop" id="modal-backdrop" onclick="closeModal(event)">
+  <div class="modal" id="modal-content"></div>
+</div>
+
+<script>
+const PER_PAGE = 50;
+let state = {
+  search: '', categories: [], maxRating: null,
+  minRatings: null, minPrice: null, maxPrice: null,
+  minRevenue: null, abandoned: false,
+  releasedAfter: null, releasedBefore: null,
+  updatedAfter: null, updatedBefore: null,
+  sort: 'opportunity_score', page: 0,
+};
+let debounceTimer;
+
+// ── Presets ───────────────────────────────────────────────────────────────────
+const PRESETS = [
+  {
+    id: 'abandoned-cash-cows',
+    icon: '💰', label: 'Abandoned Cash Cows',
+    desc: 'Still making money, developer checked out 2+ years ago',
+    filters: { abandoned: true, minRevenue: 1000, sort: 'revenue_estimate_monthly' },
+  },
+  {
+    id: 'chart-failures',
+    icon: '📉', label: 'Chart Failures',
+    desc: 'On the top paid charts but users hate them',
+    filters: { maxRating: 3.2, minRatings: 200, sort: 'ratings_count' },
+  },
+  {
+    id: 'high-demand-hated',
+    icon: '🔥', label: 'High Demand, Hated',
+    desc: 'Massive audience, terrible rating — clearest opportunity',
+    filters: { minRatings: 500, maxRating: 3.5, sort: 'opportunity_score' },
+  },
+  {
+    id: 'premium-failures',
+    icon: '💎', label: 'Premium & Broken',
+    desc: 'Expensive apps ($9.99+) with poor ratings',
+    filters: { minPrice: 9.99, maxRating: 3.5, sort: 'revenue_estimate_monthly' },
+  },
+  {
+    id: 'quick-wins',
+    icon: '⚡', label: 'Quick Wins',
+    desc: 'Low-priced, poorly rated — easy to undercut',
+    filters: { minPrice: 0.99, maxPrice: 2.99, maxRating: 3.2, minRatings: 100, sort: 'opportunity_score' },
+  },
+  {
+    id: 'abandoned-no-revenue',
+    icon: '👻', label: 'Ghost Apps',
+    desc: 'Abandoned, still downloaded, nobody replaced them yet',
+    filters: { abandoned: true, sort: 'ratings_count' },
+  },
+
+  // ── AI-era presets ──
+  {
+    id: 'pre-ai-era',
+    icon: '🤖', label: 'Pre-AI Era',
+    desc: 'Released before ChatGPT, not updated since — solvable in a weekend now',
+    filters: { releasedBefore: '2022-11-01', updatedBefore: '2023-01-01', maxRating: 3.8, sort: 'opportunity_score' },
+  },
+  {
+    id: 'ai-unsolved',
+    icon: '🧠', label: 'AI Could Fix This',
+    desc: 'Old apps with NLP/data problems that were hard pre-AI, trivial now',
+    filters: { releasedBefore: '2022-01-01', abandoned: true, maxRating: 3.5, sort: 'opportunity_score' },
+  },
+  {
+    id: 'post-ai-still-bad',
+    icon: '🚀', label: 'Post-AI, Still Broken',
+    desc: 'Released after 2023 — developer had AI tools and still shipped a bad app',
+    filters: { releasedAfter: '2023-01-01', maxRating: 3.5, sort: 'ratings_count' },
+  },
+  {
+    id: 'last-2-years',
+    icon: '📅', label: 'Active Last 2 Years',
+    desc: 'Still being maintained but users are unhappy — developer is reachable',
+    filters: { updatedAfter: '2024-01-01', maxRating: 3.5, minRatings: 100, sort: 'opportunity_score' },
+  },
+];
+
+let activePreset = null;
+
+function renderPresets() {
+  document.getElementById('presets').innerHTML = PRESETS.map(p => `
+    <button class="preset-btn" id="preset-${p.id}" onclick="applyPreset('${p.id}')" title="${p.desc}">
+      <span class="preset-icon">${p.icon}</span>${p.label}
+    </button>
+  `).join('');
+}
+
+function applyPreset(id) {
+  const preset = PRESETS.find(p => p.id === id);
+  if (!preset) return;
+
+  // Toggle off if already active
+  if (activePreset === id) {
+    activePreset = null;
+    document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+    resetFilters();
+    return;
+  }
+
+  activePreset = id;
+  document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(`preset-${id}`).classList.add('active');
+
+  // Reset state then apply preset filters
+  state = {
+    search: '', categories: [], maxRating: null, minRatings: null,
+    minPrice: null, maxPrice: null, minRevenue: null, abandoned: false,
+    releasedAfter: null, releasedBefore: null,
+    updatedAfter: null, updatedBefore: null,
+    sort: 'opportunity_score', page: 0,
+    ...preset.filters,
+  };
+
+  // Sync UI controls to new state
+  document.getElementById('f-search').value          = '';
+  document.getElementById('f-min-ratings').value     = state.minRatings ?? '';
+  document.getElementById('f-min-price').value       = state.minPrice ?? '';
+  document.getElementById('f-max-price').value       = state.maxPrice ?? '';
+  document.getElementById('f-abandoned').checked     = state.abandoned;
+  document.getElementById('f-sort').value            = state.sort;
+  document.getElementById('f-min-revenue').value     = state.minRevenue ?? '';
+  document.getElementById('f-released-after').value  = state.releasedAfter  ?? '';
+  document.getElementById('f-released-before').value = state.releasedBefore ?? '';
+  document.getElementById('f-updated-after').value   = state.updatedAfter   ?? '';
+  document.getElementById('f-updated-before').value  = state.updatedBefore  ?? '';
+  document.querySelectorAll('.chip.active').forEach(c => c.classList.remove('active'));
+
+  const ratingEl = document.getElementById('f-max-rating');
+  const ratingVal = document.getElementById('f-max-rating-val');
+  if (state.maxRating) {
+    ratingEl.value = state.maxRating;
+    ratingVal.textContent = state.maxRating.toFixed(1) + '★';
+  } else {
+    ratingEl.value = 5;
+    ratingVal.textContent = 'Any';
+  }
+
+  load();
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+async function init() {
+  await Promise.all([loadStats(), loadCategories()]);
+  renderPresets();
+  bindFilters();
+  load();
+}
+
+async function loadStats() {
+  const s = await fetch('/api/stats').then(r => r.json()).catch(() => ({}));
+  document.getElementById('stat-pills').innerHTML = `
+    <div class="pill"><span>${(s.total_apps||0).toLocaleString()}</span> apps</div>
+    <div class="pill"><span>${(s.paid_apps||0).toLocaleString()}</span> paid</div>
+    <div class="pill"><span>${(s.abandoned_apps||0).toLocaleString()}</span> abandoned</div>
+    <div class="pill"><span>${s.categories||0}</span> categories</div>
+  `;
+}
+
+async function loadCategories() {
+  const cats = await fetch('/api/categories').then(r => r.json()).catch(() => []);
+  const wrap = document.getElementById('cat-chips');
+  wrap.innerHTML = cats.map(c => `
+    <div class="chip" data-cat="${c.category}" onclick="toggleCat('${c.category}', this)">
+      ${c.category} <span style="opacity:.5">${c.total}</span>
+    </div>
+  `).join('');
+}
+
+// ── Filters ───────────────────────────────────────────────────────────────────
+function bindFilters() {
+  const el = id => document.getElementById(id);
+
+  el('f-search').addEventListener('input', e => {
+    clearTimeout(debounceTimer);
+    clearActivePreset();
+    debounceTimer = setTimeout(() => { state.search = e.target.value.trim(); state.page = 0; load(); }, 300);
+  });
+
+  el('f-max-rating').addEventListener('input', e => { clearActivePreset();
+    const v = parseFloat(e.target.value);
+    el('f-max-rating-val').textContent = v >= 5 ? 'Any' : v.toFixed(1) + '★';
+    state.maxRating = v >= 5 ? null : v;
+    state.page = 0; load();
+  });
+
+  ['f-min-ratings','f-min-price','f-max-price'].forEach(id => {
+    el(id).addEventListener('change', () => { clearActivePreset();
+      state.minRatings = parseNum(el('f-min-ratings').value);
+      state.minPrice   = parseNum(el('f-min-price').value);
+      state.maxPrice   = parseNum(el('f-max-price').value);
+      state.page = 0; load();
+    });
+  });
+
+  el('f-min-revenue').addEventListener('change', e => {
+    state.minRevenue = e.target.value ? parseFloat(e.target.value) : null;
+    state.page = 0; load();
+  });
+
+  el('f-abandoned').addEventListener('change', e => {
+    clearActivePreset(); state.abandoned = e.target.checked; state.page = 0; load();
+  });
+
+  ['f-released-after','f-released-before','f-updated-after','f-updated-before'].forEach(id => {
+    el(id).addEventListener('change', () => {
+      clearActivePreset();
+      state.releasedAfter  = el('f-released-after').value  || null;
+      state.releasedBefore = el('f-released-before').value || null;
+      state.updatedAfter   = el('f-updated-after').value   || null;
+      state.updatedBefore  = el('f-updated-before').value  || null;
+      state.page = 0; load();
+    });
+  });
+
+  el('f-sort').addEventListener('change', e => {
+    state.sort = e.target.value; state.page = 0; load();
+  });
+}
+
+function toggleCat(cat, el) {
+  const i = state.categories.indexOf(cat);
+  if (i === -1) { state.categories.push(cat); el.classList.add('active'); }
+  else          { state.categories.splice(i, 1); el.classList.remove('active'); }
+  state.page = 0; load();
+}
+
+function clearActivePreset() {
+  activePreset = null;
+  document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+}
+
+function resetFilters() {
+  activePreset = null;
+  document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+  state = { search: '', categories: [], maxRating: null, minRatings: null,
+            minPrice: null, maxPrice: null, minRevenue: null, abandoned: false,
+            releasedAfter: null, releasedBefore: null,
+            updatedAfter: null, updatedBefore: null,
+            sort: 'opportunity_score', page: 0 };
+  document.getElementById('f-search').value = '';
+  document.getElementById('f-max-rating').value = 5;
+  document.getElementById('f-max-rating-val').textContent = 'Any';
+  document.getElementById('f-min-ratings').value = '';
+  document.getElementById('f-min-price').value = '';
+  document.getElementById('f-max-price').value = '';
+  document.getElementById('f-min-revenue').value = '';
+  document.getElementById('f-abandoned').checked  = false;
+  document.getElementById('f-released-after').value  = '';
+  document.getElementById('f-released-before').value = '';
+  document.getElementById('f-updated-after').value   = '';
+  document.getElementById('f-updated-before').value  = '';
+  document.getElementById('f-sort').value = 'opportunity_score';
+  document.querySelectorAll('.chip.active').forEach(c => c.classList.remove('active'));
+  load();
+}
+
+function parseNum(v) { const n = parseFloat(v); return isNaN(n) ? null : n; }
+
+// ── Load results ──────────────────────────────────────────────────────────────
+async function load() {
+  const grid = document.getElementById('results-grid');
+  grid.innerHTML = '<div class="empty"><div class="spinner"></div><p>Loading…</p></div>';
+
+  const params = new URLSearchParams();
+  if (state.search)    params.set('search', state.search);
+  state.categories.forEach(c => params.append('category', c));
+  if (state.maxRating  !== null) params.set('max_rating', state.maxRating);
+  if (state.minRatings !== null) params.set('min_ratings', state.minRatings);
+  if (state.minPrice   !== null) params.set('min_price', state.minPrice);
+  if (state.maxPrice   !== null) params.set('max_price', state.maxPrice);
+  if (state.minRevenue !== null) params.set('min_revenue', state.minRevenue);
+  if (state.abandoned)            params.set('abandoned', 'true');
+  if (state.releasedAfter)        params.set('released_after',  state.releasedAfter);
+  if (state.releasedBefore)       params.set('released_before', state.releasedBefore);
+  if (state.updatedAfter)         params.set('updated_after',   state.updatedAfter);
+  if (state.updatedBefore)        params.set('updated_before',  state.updatedBefore);
+  params.set('sort_by', state.sort);
+  params.set('sort_dir', state.sort === 'avg_rating' ? 'asc' : 'desc');
+  params.set('limit', PER_PAGE);
+  params.set('offset', state.page * PER_PAGE);
+
+  try {
+    const data = await fetch(`/api/opportunities?${params}`).then(r => r.json());
+    render(data);
+  } catch(e) {
+    grid.innerHTML = '<div class="empty"><h3>Error loading data</h3><p>Is the server running? Run: <code>python3 db_importer.py && uvicorn api.app:app --reload</code></p></div>';
+  }
+}
+
+// ── Render ────────────────────────────────────────────────────────────────────
+function render({ total, results, offset, limit }) {
+  const grid  = document.getElementById('results-grid');
+  const pager = document.getElementById('pager');
+  const label = document.getElementById('count-label');
+
+  label.innerHTML = `<span>${total.toLocaleString()}</span> apps match`;
+
+  if (!results.length) {
+    grid.innerHTML = '<div class="empty"><h3>No results</h3><p>Try loosening the filters.</p></div>';
+    pager.style.display = 'none';
+    return;
+  }
+
+  grid.innerHTML = results.map(a => cardHTML(a)).join('');
+
+  // Pagination
+  const totalPages = Math.ceil(total / limit);
+  const cur = state.page;
+  if (totalPages > 1) {
+    pager.style.display = 'flex';
+    pager.innerHTML = `
+      <button onclick="goPage(${cur-1})" ${cur===0?'disabled':''}>← Prev</button>
+      <span>Page ${cur+1} of ${totalPages}</span>
+      <button onclick="goPage(${cur+1})" ${cur>=totalPages-1?'disabled':''}>Next →</button>
+    `;
+  } else {
+    pager.style.display = 'none';
+  }
+}
+
+function goPage(p) { state.page = p; load(); window.scrollTo(0,0); }
+
+function cardHTML(a) {
+  const score = a.opportunity_score || 0;
+  const scoreColor = score > 50 ? 'var(--red)' : score > 25 ? 'var(--orange)' : 'var(--accent)';
+  return `
+  <div class="card" onclick="openModal('${a.app_id}')">
+    <div class="card-top">
+      ${a.icon_url ? `<img class="card-icon" src="${a.icon_url}" alt="" loading="lazy">` : '<div class="card-icon"></div>'}
+      <div class="card-meta">
+        <div class="card-name">${esc(a.name)}</div>
+        <div class="card-sub">${esc(a.developer||'')} · ${esc(a.category||'')}</div>
+      </div>
+      <div style="font-size:20px;font-weight:800;color:${scoreColor};flex-shrink:0">${score.toFixed(0)}</div>
+    </div>
+    <div class="rating-bar">
+      ${starsHTML(a.avg_rating)}
+      <span class="rating-num">${(a.avg_rating||0).toFixed(1)}</span>
+      <span class="rating-count">(${(a.ratings_count||0).toLocaleString()} ratings)</span>
+    </div>
+    <div class="card-badges">
+      <span class="badge badge-rev">${esc(a.revenue_bucket||'')}/mo</span>
+      ${a.abandoned ? '<span class="badge badge-abandon">ABANDONED</span>' : ''}
+      ${a.chart_position ? `<span class="badge badge-cat">#${a.chart_position} paid</span>` : ''}
+      ${a.build_difficulty ? `<span class="badge badge-cat">${a.build_difficulty} build</span>` : ''}
+    </div>
+    ${a.description ? `<div class="card-desc">${esc(a.description)}</div>` : ''}
+    <div class="card-footer">
+      <span class="price-tag">$${(a.price||0).toFixed(2)}</span>
+      <a class="store-link" href="${a.store_url}" target="_blank" onclick="event.stopPropagation()">View in App Store ↗</a>
+    </div>
+  </div>`;
+}
+
+function starsHTML(rating) {
+  let html = '<div class="stars">';
+  for (let i = 1; i <= 5; i++) {
+    if (rating >= i) html += '<div class="star full"></div>';
+    else if (rating >= i - 0.5) html += '<div class="star half"></div>';
+    else html += '<div class="star"></div>';
+  }
+  return html + '</div>';
+}
+
+// ── Modal ─────────────────────────────────────────────────────────────────────
+async function openModal(appId) {
+  const backdrop = document.getElementById('modal-backdrop');
+  const content  = document.getElementById('modal-content');
+  backdrop.classList.add('open');
+  content.innerHTML = '<div class="empty"><div class="spinner"></div></div>';
+
+  const a = await fetch(`/api/apps/${appId}`).then(r => r.json()).catch(() => null);
+  if (!a) { content.innerHTML = '<p style="text-align:center;padding:20px">Error loading app.</p>'; return; }
+
+  const complaints = (a.top_complaints || []).map(c =>
+    `<div class="complaint">${esc(c)}</div>`
+  ).join('');
+
+  content.innerHTML = `
+    <div class="modal-head">
+      ${a.icon_url ? `<img class="modal-icon" src="${a.icon_url}">` : ''}
+      <div>
+        <div class="modal-title">${esc(a.name)}</div>
+        <div class="modal-dev">${esc(a.developer||'')} · ${esc(a.category||'')} · $${(a.price||0).toFixed(2)}</div>
+        <div style="margin-top:8px">${starsHTML(a.avg_rating)} </div>
+      </div>
+      <button class="close-btn" onclick="closeModal()">×</button>
+    </div>
+
+    <div class="meta-grid">
+      <div class="meta-item">
+        <div class="label">Opportunity Score</div>
+        <div class="value" style="color:var(--accent)">${(a.opportunity_score||0).toFixed(1)}</div>
+      </div>
+      <div class="meta-item">
+        <div class="label">Est. Revenue/mo</div>
+        <div class="value" style="color:var(--green)">${esc(a.revenue_bucket||'')}</div>
+      </div>
+      <div class="meta-item">
+        <div class="label">Ratings</div>
+        <div class="value">${(a.ratings_count||0).toLocaleString()}</div>
+      </div>
+      <div class="meta-item">
+        <div class="label">Avg Rating</div>
+        <div class="value">${(a.avg_rating||0).toFixed(2)}★</div>
+      </div>
+      <div class="meta-item">
+        <div class="label">Last Updated</div>
+        <div class="value" style="font-size:13px;${a.abandoned?'color:var(--orange)':''}">${a.last_update||'—'}${a.abandoned?' 🔴':''}</div>
+      </div>
+      <div class="meta-item">
+        <div class="label">Chart Position</div>
+        <div class="value">${a.chart_position ? '#' + a.chart_position : '—'}</div>
+      </div>
+    </div>
+
+    ${a.opportunity_summary ? `
+    <div class="opportunity-box">
+      <h4>💡 Indie Opportunity</h4>
+      <p>${esc(a.opportunity_summary)}</p>
+    </div>` : ''}
+
+    ${complaints ? `
+    <div class="modal-section">
+      <h4>Top User Complaints</h4>
+      <div class="complaints">${complaints}</div>
+    </div>` : ''}
+
+    ${a.description ? `
+    <div class="modal-section">
+      <h4>About This App</h4>
+      <p>${esc(a.description)}</p>
+    </div>` : ''}
+
+    <div style="display:flex;gap:10px;margin-top:4px">
+      ${a.store_url ? `<a href="${a.store_url}" target="_blank" style="font-size:13px;color:var(--accent);text-decoration:none">View in App Store ↗</a>` : ''}
+      ${a.build_difficulty ? `<span style="font-size:12px;color:var(--muted)">Build difficulty: <strong style="color:var(--text)">${a.build_difficulty}</strong></span>` : ''}
+      ${a.competition ? `<span style="font-size:12px;color:var(--muted)">Competition: <strong style="color:var(--text)">${a.competition}</strong></span>` : ''}
+    </div>
+  `;
+}
+
+function closeModal(e) {
+  if (!e || e.target === document.getElementById('modal-backdrop')) {
+    document.getElementById('modal-backdrop').classList.remove('open');
+  }
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+function esc(s) {
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+init();
+</script>
+</body>
+</html>

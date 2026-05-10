@@ -6,6 +6,8 @@ Finds paid apps with high demand, poor ratings, and abandonment signals.
 import argparse
 import json
 import os
+import textwrap
+from datetime import datetime, timezone
 from pathlib import Path
 
 from tqdm import tqdm
@@ -15,7 +17,7 @@ from config import (
     MAX_AVG_RATING, TOP_N_ANALYZE, REVIEW_PAGES,
 )
 from itunes_client import ItunesClient
-from scorer import score_app
+from scorer import score_app, _parse_date
 from analyzer import AppAnalyzer
 from exporter import export_csv
 
@@ -33,7 +35,7 @@ def _build_row(detail: dict, scores: dict, chart_pos, analysis: dict | None) -> 
         "last_update":   (detail.get("currentVersionReleaseDate") or "")[:10],
         "release_date":  (detail.get("releaseDate") or "")[:10],
         "store_url":     detail.get("trackViewUrl", ""),
-        "description":   (detail.get("description") or "")[:300].replace("\n", " "),
+        "description":   (detail.get("description") or "")[:500].replace("\n", " "),
     }
     row.update(scores)
     if analysis:
@@ -70,6 +72,12 @@ def main():
                     help="How many top apps to run Claude analysis on")
     ap.add_argument("--no-claude", action="store_true",
                     help="Skip LLM analysis (just score + export)")
+    ap.add_argument("--max-app-age-months", type=float, default=None,
+                    help="Only include apps released within N months (e.g. 12 = last year)")
+    ap.add_argument("--max-update-age-months", type=float, default=None,
+                    help="Only include apps updated within N months (e.g. 12 = active last year)")
+    ap.add_argument("--skip-search", action="store_true",
+                    help="Skip Search API sweep, use top charts only")
     ap.add_argument("--reset",   action="store_true",
                     help="Discard checkpoint and start fresh")
     args = ap.parse_args()
@@ -98,8 +106,42 @@ def main():
 
     print(f"  {len(cp['charts'])} unique app IDs in charts")
 
+    # ── Phase 1.5: Search API sweep ───────────────────────────────────────────
+    SEARCH_TERMS = list("abcdefghijklmnopqrstuvwxyz") + [
+        "pro", "hd", "plus", "lite", "premium", "app", "tracker", "manager",
+    ]
+    if not args.skip_search and not cp.get("search_done"):
+        if "search_ids" not in cp:
+            cp["search_ids"] = {}
+        if "search_done_cats" not in cp:
+            cp["search_done_cats"] = []
+
+        remaining_cats = {k: v for k, v in CATEGORIES.items() if k not in cp["search_done_cats"]}
+        print(f"Phase 1.5  Search API sweep ({len(SEARCH_TERMS)} terms × {len(remaining_cats)} categories)…")
+        print(f"  Estimated new apps: ~{len(SEARCH_TERMS) * len(remaining_cats) * 200 // 10:,} unique (after dedup)")
+
+        for cat_name, genre_id in tqdm(remaining_cats.items(), desc="Categories"):
+            for term in SEARCH_TERMS:
+                try:
+                    ids = itunes.search_apps(term, genre_id)
+                    for aid in ids:
+                        if aid not in cp["charts"] and aid not in cp["search_ids"]:
+                            cp["search_ids"][aid] = True
+                except Exception as exc:
+                    tqdm.write(f"  ⚠  {cat_name}/{term}: {exc}")
+            cp["search_done_cats"].append(cat_name)
+            _save(checkpoint_path, cp)
+
+        cp["search_done"] = True
+        _save(checkpoint_path, cp)
+
+    search_count = len(cp.get("search_ids", {}))
+    if search_count:
+        print(f"  {search_count:,} additional app IDs from search sweep")
+
     # ── Phase 2: App detail lookup ────────────────────────────────────────────
-    missing = [i for i in cp["charts"] if i not in cp["details"]]
+    all_ids = list(cp["charts"].keys()) + list(cp.get("search_ids", {}).keys())
+    missing = [i for i in all_ids if i not in cp["details"]]
     if missing:
         print(f"Phase 2/4  Looking up {len(missing)} app details…")
         batches = [missing[i:i + 100] for i in range(0, len(missing), 100)]
@@ -115,6 +157,7 @@ def main():
 
     # ── Phase 3: Score + filter ───────────────────────────────────────────────
     print("Phase 3/4  Scoring and filtering…")
+    now = datetime.now(timezone.utc)
     scored: list[dict] = []
     for aid, detail in cp["details"].items():
         if detail.get("kind") != "software":
@@ -129,6 +172,16 @@ def main():
             continue
         if avg_rating > args.max_rating:
             continue
+
+        if args.max_app_age_months is not None:
+            release = _parse_date(detail.get("releaseDate", ""))
+            if not release or (now - release).days / 30 > args.max_app_age_months:
+                continue
+
+        if args.max_update_age_months is not None:
+            updated = _parse_date(detail.get("currentVersionReleaseDate", ""))
+            if not updated or (now - updated).days / 30 > args.max_update_age_months:
+                continue
 
         chart_pos = cp["charts"].get(aid)
         scores = score_app(detail, chart_pos)
@@ -182,19 +235,21 @@ def main():
     # ── Export ────────────────────────────────────────────────────────────────
     export_csv(scored, args.output)
 
-    print("\nTop 10 opportunities:")
+    top = scored[:10]
+    print(f"\nTop {len(top)} opportunities:")
     print("  " + "─" * 90)
-    for i, r in enumerate(scored[:10], 1):
+    for i, r in enumerate(top, 1):
         desc = (r.get("description") or "").strip()
-        desc_short = (desc[:120] + "…") if len(desc) > 120 else desc
+        desc_short = (desc[:280] + "…") if len(desc) > 280 else desc
         print(
-            f"  {i:>2}.  {r['app_name']} "
+            f"  {i:>2}.  {r['app_name']}  "
             f"({r['avg_rating']}★ · {r['ratings_count']:,} ratings · "
             f"${r['price']:.2f} · {r['revenue_bucket']}/mo"
             f"{' · ABANDONED' if r['abandoned'] else ''})"
         )
         if desc_short:
-            print(f"       {desc_short}")
+            wrapped = textwrap.fill(desc_short, width=90, initial_indent="         ", subsequent_indent="         ")
+            print(wrapped)
         print()
 
 
